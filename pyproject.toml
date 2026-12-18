@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "uav-visual-nav"
+version = "0.1.0"
+description = "GNSS-denied UAV visual localization, nadir ortho-rectification, and Shapely geofencing engine"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [
+    { name = "Alexander Zhdanov", email = "alexander.jdanoff@gmail.com" }
+]
+dependencies = [
+    "numpy>=1.26.0",
+    "opencv-python-headless>=4.9.0",
+    "shapely>=2.0.3",
+    "pyproj>=3.6.1",
+]
+
+[project.optional-dependencies]
+onnx = [
+    "onnxruntime>=1.17.0",
+]
+dev = [
+    "pytest>=8.0.0",
+    "ruff>=0.4.0",
+    "matplotlib>=3.8.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+markers = [
+    "integration: end-to-end tests using synthetic imagery and OpenCV",
+]
+filterwarnings = [
+    "error",
+    "ignore::DeprecationWarning:third_party_module.*",
+]
