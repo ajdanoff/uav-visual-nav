@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>UAV Visual Navigation &amp; Geofencing — Interactive Demo</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --panel: #161b22;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #00e5ff;
+      --warn: #ff7f0e;
+      --danger: #f85149;
+      --ok: #3fb950;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 20px;
+    }
+    .container { max-width: 1280px; margin: 0 auto; }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 14px;
+      margin-bottom: 18px;
+    }
+    h1 { font-size: 1.35rem; margin: 0; }
+    .subtitle { color: var(--muted); font-size: 0.9rem; margin-top: 4px; }
+    .btn-group { display: flex; gap: 10px; }
+    .btn {
+      display: inline-block;
+      background: #238636;
+      color: #fff;
+      border: 1px solid rgba(240,246,252,0.1);
+      padding: 8px 16px;
+      border-radius: 6px;
+      font: inherit;
+      font-weight: 600;
+      font-size: 0.9rem;
+      line-height: 1.2;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    .btn.secondary { background: #21262d; color: var(--text); }
+    .btn:hover { filter: brightness(1.1); }
+    .btn:focus-visible, input[type="range"]:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+    .controls {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px;
+      margin-bottom: 18px;
+    }
+    .control-item label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .control-item span { color: var(--accent); font-weight: 600; }
+    input[type="range"] { width: 100%; accent-color: var(--accent); }
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .metric-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 14px;
+    }
+    .metric-label { font-size: 0.78rem; color: var(--muted); text-transform: uppercase; }
+    .metric-val { font-size: 1.3rem; font-weight: 700; margin-top: 4px; }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+    @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+    }
+    .card h2 { font-size: 0.95rem; margin: 0 0 10px 0; color: var(--text); }
+    canvas { width: 100%; height: auto; border-radius: 6px; background: #090c10; display: block; }
+    .legend {
+      display: flex;
+      gap: 16px;
+      flex-wrap: wrap;
+      font-size: 0.82rem;
+      margin-top: 8px;
+      color: var(--muted);
+    }
+    .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; }
+    .note { color: var(--muted); font-size: 0.8rem; margin-top: 16px; line-height: 1.5; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div>
+      <h1>UAV GNSS-Denied Visual Navigation &amp; Geofencing Simulator</h1>
+      <div class="subtitle">Oblique-to-Nadir Ortho-Rectification + Map-Matching EKF + Shapely No-Fly Zone Analytics</div>
+    </div>
+    <div class="btn-group">
+      <button id="runBtn" class="btn" type="button">▶ Run Simulation</button>
+      <a class="btn secondary" href="https://github.com/OWNER/REPO" target="_blank" rel="noopener noreferrer">GitHub Repo ↗</a>
+    </div>
+  </header>
+
+  <div class="controls">
+    <div class="control-item">
+      <label for="driftSlider">VIO Scale/Bias Drift <span id="driftVal">15%</span></label>
+      <input type="range" id="driftSlider" min="0" max="35" value="15" />
+    </div>
+    <div class="control-item">
+      <label for="intervalSlider">Map-Match Interval <span id="intervalVal">1.5 s</span></label>
+      <input type="range" id="intervalSlider" min="1" max="10" value="3" />
+    </div>
+    <div class="control-item">
+      <label for="noiseSlider">Visual Match Noise (1σ) <span id="noiseVal">1.8 m</span></label>
+      <input type="range" id="noiseSlider" min="5" max="60" value="18" />
+    </div>
+    <div class="control-item">
+      <label for="gateSlider">Mahalanobis Gate (χ²) <span id="gateVal">11.83</span></label>
+      <input type="range" id="gateSlider" min="4" max="25" step="0.01" value="11.83" />
+    </div>
+  </div>
+
+  <div class="metrics" aria-live="polite">
+    <div class="metric-card">
+      <div class="metric-label">Final VIO-Only Drift</div>
+      <div class="metric-val" id="mVioErr" style="color: var(--warn);">—</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">Final Map-Matched EKF Error</div>
+      <div class="metric-val" id="mEkfErr" style="color: var(--accent);">—</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">Accepted / Rejected Fixes</div>
+      <div class="metric-val" id="mFixes" style="color: var(--ok);">—</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">No-Fly Zone Status</div>
+      <div class="metric-val" id="mNfz">—</div>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>Orthomosaic Map &amp; Trajectories (ENU 800 × 800 m)</h2>
+      <canvas id="mapCanvas" width="600" height="600" role="img"
+              aria-label="Map with ground truth, VIO-only and map-matched EKF trajectories and a no-fly zone"></canvas>
+      <div class="legend">
+        <span><i class="dot" style="background:#ffffff;"></i>Ground Truth</span>
+        <span><i class="dot" style="background:#ff7f0e;"></i>VIO Only (Drifting)</span>
+        <span><i class="dot" style="background:#00e5ff;"></i>Map-Matched EKF</span>
+        <span><i class="dot" style="background:#3fb950;"></i>Accepted Fix</span>
+        <span><i class="dot" style="background:#f85149;"></i>Rejected Fix</span>
+        <span><i class="dot" style="background:rgba(248,81,73,0.6);"></i>No-Fly Zone (NFZ)</span>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Horizontal Position Error Over Time (m)</h2>
+      <canvas id="errCanvas" width="600" height="600" role="img"
+              aria-label="Horizontal position error over time for VIO-only and map-matched EKF"></canvas>
+      <div class="legend">
+        <span><i class="dot" style="background:#ff7f0e;"></i>VIO-Only Drift Error (m)</span>
+        <span><i class="dot" style="background:#00e5ff;"></i>Map-Matched EKF Error (m)</span>
+      </div>
+    </div>
+  </div>
+
+  <p class="note">
+    Browser demo uses a simplified isotropic position-variance model with the same structure as the Python
+    pipeline (VIO prediction, Mahalanobis-gated map fixes, NFZ corridor check). One synthetic outlier fix is
+    injected at about 22 s to show gating.
+  </p>
+</div>
+
+<script>
+  "use strict";
+
+  const MAP_SIZE_PX = 600;
+  const WORLD_SIZE_M = 800;
+  const DT = 0.5;
+  const STEPS = 90;
+  const OUTLIER_STEP = 45;
+  const NFZ_CORRIDOR_M = 15;
+
+  function mulberry32(seed) {
+    let a = seed;
+    return function () {
+      let t = (a += 0x6D2B79F5);
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function gaussian(rng, std) {
+    const u1 = Math.max(1e-7, rng());
+    const u2 = rng();
+    return std * Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(2.0 * Math.PI * u2);
+  }
+
+  const mapBg = document.createElement("canvas");
+  mapBg.width = MAP_SIZE_PX;
+  mapBg.height = MAP_SIZE_PX;
+
+  (function renderTerrain() {
+    const ctx = mapBg.getContext("2d");
+    const rng = mulberry32(42);
+    ctx.fillStyle = "#363b40";
+    ctx.fillRect(0, 0, MAP_SIZE_PX, MAP_SIZE_PX);
+
+    ctx.strokeStyle = "#9da3a8";
+    ctx.lineWidth = 8;
+    ctx.beginPath(); ctx.moveTo(0, 280); ctx.lineTo(600, 220); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(210, 0); ctx.lineTo(250, 600); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(430, 60); ctx.lineTo(460, 560); ctx.stroke();
+
+    for (let i = 0; i < 65; i++) {
+      const x = 30 + rng() * 510;
+      const y = 30 + rng() * 510;
+      const w = 14 + rng() * 32;
+      const h = 14 + rng() * 32;
+      const shade = Math.floor(110 + rng() * 90);
+      ctx.fillStyle = `rgb(${shade}, ${shade - 5}, ${shade - 10})`;
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = "#1c2024";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x, y, w, h);
+    }
+
+    for (let i = 0; i < 1400; i++) {
+      ctx.fillStyle = rng() > 0.5 ? "rgba(180,200,170,0.35)" : "rgba(40,50,45,0.45)";
+      ctx.fillRect(rng() * MAP_SIZE_PX, rng() * MAP_SIZE_PX, 2, 2);
+    }
+  })();
+
+  function simulate(params) {
+    const { driftPct, matchEverySteps, measNoise, gateThresh } = params;
+    const rng = mulberry32(123);
+    const nfz = { minE: 430, maxE: 560, minN: 440, maxN: 560 };
+
+    let trueE = 140.0;
+    let trueN = 220.0;
+    let vioE = trueE;
+    let vioN = trueN;
+
+    let ekfE = trueE;
+    let ekfN = trueN;
+    let ekfVe = 10.5;
+    let ekfVn = 8.0;
+    let pPos = 4.0;
+    const pVel = 1.0;
+    const qProc = Math.pow(2.8 * DT, 2);
+
+    const gtPts = [];
+    const vioPts = [];
+    const ekfPts = [];
+    const acceptedFixes = [];
+    const rejectedFixes = [];
+    const vioErrs = [];
+    const ekfErrs = [];
+    let accepted = 0;
+    let rejected = 0;
+    let nfzAlert = false;
+    let outlierInjected = false;
+
+    for (let s = 0; s < STEPS; s++) {
+      const t = s * DT;
+      const trueVe = 10.5;
+      const trueVn = 8.0 + 3.5 * Math.sin(0.14 * t);
+
+      trueE += trueVe * DT;
+      trueN += trueVn * DT;
+
+      const vioVe = trueVe * (1.0 + driftPct) + driftPct * 4.5 + gaussian(rng, 0.25);
+      const vioVn = trueVn * (1.0 - driftPct) - driftPct * 3.8 + gaussian(rng, 0.25);
+      vioE += vioVe * DT;
+      vioN += vioVn * DT;
+
+      // EKF predict
+      ekfVe = 0.85 * vioVe + 0.15 * ekfVe;
+      ekfVn = 0.85 * vioVn + 0.15 * ekfVn;
+      ekfE += ekfVe * DT;
+      ekfN += ekfVn * DT;
+      pPos += pVel * DT * DT + qProc;
+
+      // Map-matching fix. The synthetic outlier is injected at the first
+      // fix at or after OUTLIER_STEP, so it appears for every interval setting.
+      if (s > 0 && s % matchEverySteps === 0) {
+        const isOutlier = !outlierInjected && s >= OUTLIER_STEP;
+        if (isOutlier) outlierInjected = true;
+
+        const zE = isOutlier ? trueE + 95.0 : trueE + gaussian(rng, measNoise);
+        const zN = isOutlier ? trueN - 85.0 : trueN + gaussian(rng, measNoise);
+        const rMeas = measNoise * measNoise;
+        const innovE = zE - ekfE;
+        const innovN = zN - ekfN;
+        const S = pPos + rMeas;
+        const mahalanobisSq = (innovE * innovE + innovN * innovN) / S;
+
+        if (mahalanobisSq <= gateThresh) {
+          const K = pPos / S;
+          ekfE += K * innovE;
+          ekfN += K * innovN;
+          pPos = (1.0 - K) * pPos;
+          accepted++;
+          acceptedFixes.push([zE, zN]);
+        } else {
+          rejected++;
+          rejectedFixes.push([zE, zN]);
+        }
+      }
+
+      const inNfz =
+        ekfE >= nfz.minE - NFZ_CORRIDOR_M && ekfE <= nfz.maxE + NFZ_CORRIDOR_M &&
+        ekfN >= nfz.minN - NFZ_CORRIDOR_M && ekfN <= nfz.maxN + NFZ_CORRIDOR_M;
+      if (inNfz) nfzAlert = true;
+
+      gtPts.push([trueE, trueN]);
+      vioPts.push([vioE, vioN]);
+      ekfPts.push([ekfE, ekfN]);
+      vioErrs.push(Math.hypot(vioE - trueE, vioN - trueN));
+      ekfErrs.push(Math.hypot(ekfE - trueE, ekfN - trueN));
+    }
+
+    return {
+      gtPts, vioPts, ekfPts, acceptedFixes, rejectedFixes,
+      vioErrs, ekfErrs, accepted, rejected, nfzAlert, nfz,
+    };
+  }
+
+  function enuToCanvas(e, n) {
+    return [
+      (e / WORLD_SIZE_M) * MAP_SIZE_PX,
+      MAP_SIZE_PX - (n / WORLD_SIZE_M) * MAP_SIZE_PX,
+    ];
+  }
+
+  function drawMarker(ctx, e, n, color, shape) {
+    const [cx, cy] = enuToCanvas(e, n);
+    ctx.fillStyle = color;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    if (shape === "cross") {
+      ctx.beginPath();
+      ctx.moveTo(cx - 5, cy - 5); ctx.lineTo(cx + 5, cy + 5);
+      ctx.moveTo(cx + 5, cy - 5); ctx.lineTo(cx - 5, cy + 5);
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.arc(cx, cy, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawMap(res) {
+    const canvas = document.getElementById("mapCanvas");
+    const ctx = canvas.getContext("2d");
+    ctx.clearRect(0, 0, MAP_SIZE_PX, MAP_SIZE_PX);
+    ctx.drawImage(mapBg, 0, 0);
+
+    ctx.strokeStyle = "rgba(255,255,255,0.08)";
+    ctx.lineWidth = 1;
+    for (let g = 100; g < WORLD_SIZE_M; g += 100) {
+      const [gx, gy] = enuToCanvas(g, g);
+      ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, MAP_SIZE_PX); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(MAP_SIZE_PX, gy); ctx.stroke();
+    }
+
+    const nfz = res.nfz;
+    const [x1, y2] = enuToCanvas(nfz.minE, nfz.minN);
+    const [x2, y1] = enuToCanvas(nfz.maxE, nfz.maxN);
+    ctx.fillStyle = "rgba(248, 81, 73, 0.28)";
+    ctx.fillRect(x1, y1, x2 - x1, y2 - y1);
+    ctx.strokeStyle = "#f85149";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+
+    function drawPath(pts, color, width, dash = []) {
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.setLineDash(dash);
+      ctx.beginPath();
+      pts.forEach(([e, n], idx) => {
+        const [cx, cy] = enuToCanvas(e, n);
+        if (idx === 0) ctx.moveTo(cx, cy);
+        else ctx.lineTo(cx, cy);
+      });
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    drawPath(res.gtPts, "#ffffff", 3.0);
+    drawPath(res.vioPts, "#ff7f0e", 2.2, [6, 5]);
+    drawPath(res.ekfPts, "#00e5ff", 2.5);
+
+    res.acceptedFixes.forEach(([e, n]) => drawMarker(ctx, e, n, "#3fb950", "dot"));
+    res.rejectedFixes.forEach(([e, n]) => drawMarker(ctx, e, n, "#f85149", "cross"));
+  }
+
+  function drawErrors(vioErrs, ekfErrs) {
+    const canvas = document.getElementById("errCanvas");
+    const ctx = canvas.getContext("2d");
+    ctx.clearRect(0, 0, 600, 600);
+
+    const padL = 52, padR = 20, padT = 24, padB = 42;
+    const plotW = 600 - padL - padR;
+    const plotH = 600 - padT - padB;
+    const maxErr = Math.max(20, Math.ceil(Math.max(...vioErrs, ...ekfErrs) / 10) * 10);
+    const totalT = (vioErrs.length - 1) * DT;
+
+    ctx.strokeStyle = "rgba(255,255,255,0.1)";
+    ctx.fillStyle = "#8b949e";
+    ctx.font = "12px sans-serif";
+    for (let i = 0; i <= 5; i++) {
+      const val = (maxErr / 5) * i;
+      const y = padT + plotH - (i / 5) * plotH;
+      ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y); ctx.stroke();
+      ctx.fillText(`${val.toFixed(0)} m`, 8, y + 4);
+    }
+    for (let i = 0; i <= 5; i++) {
+      const t = (totalT / 5) * i;
+      const x = padL + (i / 5) * plotW;
+      ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + plotH); ctx.stroke();
+      ctx.fillText(`${t.toFixed(0)} s`, x - 10, padT + plotH + 20);
+    }
+
+    function plotLine(arr, color, dash = []) {
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash(dash);
+      ctx.beginPath();
+      arr.forEach((err, idx) => {
+        const x = padL + (idx / (arr.length - 1)) * plotW;
+        const y = padT + plotH - (err / maxErr) * plotH;
+        if (idx === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    plotLine(vioErrs, "#ff7f0e", [6, 5]);
+    plotLine(ekfErrs, "#00e5ff");
+  }
+
+  function runSim() {
+    const driftPct = Number(document.getElementById("driftSlider").value) / 100.0;
+    const matchEverySteps = Number(document.getElementById("intervalSlider").value);
+    const measNoise = Number(document.getElementById("noiseSlider").value) / 10.0;
+    const gateThresh = Number(document.getElementById("gateSlider").value);
+
+    document.getElementById("driftVal").textContent = `${Math.round(driftPct * 100)}%`;
+    document.getElementById("intervalVal").textContent = `${(matchEverySteps * DT).toFixed(1)} s`;
+    document.getElementById("noiseVal").textContent = `${measNoise.toFixed(1)} m`;
+    document.getElementById("gateVal").textContent = gateThresh.toFixed(2);
+
+    const res = simulate({ driftPct, matchEverySteps, measNoise, gateThresh });
+
+    document.getElementById("mVioErr").textContent =
+      `${res.vioErrs[res.vioErrs.length - 1].toFixed(1)} m`;
+    document.getElementById("mEkfErr").textContent =
+      `${res.ekfErrs[res.ekfErrs.length - 1].toFixed(2)} m`;
+    document.getElementById("mFixes").textContent =
+      `${res.accepted} / ${res.rejected} gated`;
+
+    const nfzEl = document.getElementById("mNfz");
+    nfzEl.textContent = res.nfzAlert ? "ALERT: NFZ Corridor" : "CLEAR";
+    nfzEl.style.color = res.nfzAlert ? "var(--danger)" : "var(--ok)";
+
+    drawMap(res);
+    drawErrors(res.vioErrs, res.ekfErrs);
+  }
+
+  document.getElementById("runBtn").addEventListener("click", runSim);
+  ["driftSlider", "intervalSlider", "noiseSlider", "gateSlider"].forEach((id) => {
+    document.getElementById(id).addEventListener("input", runSim);
+  });
+  runSim();
+</script>
+</body>
+</html>
